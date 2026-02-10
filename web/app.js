@@ -39,6 +39,162 @@ function escapeHtml(s) {
     .replaceAll("'", "&#039;");
 }
 
+// ---------------- UI Helpers: Menus / Dialog Prompts ----------------
+let activeMenuEl = null;
+let activeMenuCleanup = null;
+
+function closeActiveMenu() {
+  if (typeof activeMenuCleanup === "function") {
+    try {
+      activeMenuCleanup();
+    } catch {
+      // ignore
+    }
+  }
+  activeMenuCleanup = null;
+  if (!activeMenuEl) return;
+  try {
+    activeMenuEl.remove();
+  } catch {
+    // ignore
+  }
+  activeMenuEl = null;
+}
+
+function openMenu(anchorEl, items, { minWidth = 220 } = {}) {
+  closeActiveMenu();
+  if (!anchorEl) return;
+
+  const menu = document.createElement("div");
+  menu.className = "menu";
+  menu.style.minWidth = `${minWidth}px`;
+
+  for (const it of items || []) {
+    if (!it) continue;
+    if (it.type === "separator") {
+      const sep = document.createElement("div");
+      sep.className = "menu-sep";
+      menu.appendChild(sep);
+      continue;
+    }
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `menu-item${it.danger ? " menu-item-danger" : ""}`;
+    btn.textContent = String(it.label || "");
+    btn.disabled = !!it.disabled;
+    btn.addEventListener("click", () => {
+      closeActiveMenu();
+      if (typeof it.onClick === "function") it.onClick();
+    });
+    menu.appendChild(btn);
+  }
+
+  document.body.appendChild(menu);
+  activeMenuEl = menu;
+
+  const r = anchorEl.getBoundingClientRect();
+  const pad = 8;
+  const maxLeft = window.innerWidth - menu.offsetWidth - pad;
+  const maxTop = window.innerHeight - menu.offsetHeight - pad;
+  let left = Math.max(pad, Math.min(maxLeft, r.left));
+  let top = Math.max(pad, Math.min(maxTop, r.bottom + 6));
+  // If no space below, open above.
+  if (top + menu.offsetHeight + pad > window.innerHeight && r.top - menu.offsetHeight - 6 > pad) {
+    top = Math.max(pad, r.top - menu.offsetHeight - 6);
+  }
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+
+  // Close on outside click / escape.
+  const onDown = (ev) => {
+    if (!activeMenuEl) return;
+    const target = ev.target;
+    if (target instanceof Node) {
+      if (activeMenuEl.contains(target)) return;
+      if (anchorEl.contains(target)) return;
+    }
+    closeActiveMenu();
+  };
+  const onKey = (ev) => {
+    if (ev.key === "Escape") closeActiveMenu();
+  };
+  const onScroll = () => closeActiveMenu();
+
+  document.addEventListener("mousedown", onDown, { capture: true });
+  document.addEventListener("keydown", onKey, { capture: true });
+  window.addEventListener("scroll", onScroll, { capture: true, passive: true });
+  window.addEventListener("resize", onScroll, { passive: true });
+  activeMenuCleanup = () => {
+    document.removeEventListener("mousedown", onDown, { capture: true });
+    document.removeEventListener("keydown", onKey, { capture: true });
+    window.removeEventListener("scroll", onScroll, { capture: true });
+    window.removeEventListener("resize", onScroll);
+  };
+
+  return menu;
+}
+
+let promptResolve = null;
+let confirmResolve = null;
+
+function openPromptDialog({
+  title = "输入",
+  subtitle = "",
+  label = "内容",
+  value = "",
+  placeholder = "",
+  okText = "确定",
+  required = true,
+} = {}) {
+  return new Promise((resolve) => {
+    promptResolve = resolve;
+    qs("promptTitle").textContent = title;
+    qs("promptSubtitle").textContent = subtitle || "";
+    qs("promptLabel").textContent = label;
+    const input = qs("promptInput");
+    input.value = value || "";
+    input.placeholder = placeholder || "";
+    input.required = !!required;
+    qs("promptOkBtn").textContent = okText;
+    openDialog("promptDialog");
+    setTimeout(() => input.focus(), 0);
+  });
+}
+
+function closePromptDialog(valueOrNull) {
+  closeDialog("promptDialog");
+  const r = promptResolve;
+  promptResolve = null;
+  if (typeof r === "function") r(valueOrNull);
+}
+
+function openConfirmDialog({
+  title = "确认操作",
+  message = "",
+  okText = "确定",
+  cancelText = "取消",
+  danger = true,
+} = {}) {
+  return new Promise((resolve) => {
+    confirmResolve = resolve;
+    qs("confirmTitle").textContent = title;
+    qs("confirmMessage").textContent = message || "";
+    qs("confirmOkBtn").textContent = okText;
+    qs("confirmOkBtn").classList.toggle("btn-danger", !!danger);
+    qs("confirmOkBtn").classList.toggle("btn-primary", !danger);
+    qs("confirmCancelBtn").textContent = cancelText;
+    openDialog("confirmDialog");
+  });
+}
+
+function closeConfirmDialog(value) {
+  closeDialog("confirmDialog");
+  const r = confirmResolve;
+  confirmResolve = null;
+  if (typeof r === "function") r(!!value);
+}
+
 async function apiJson(method, path, body) {
   const headers = {};
   if (body) headers["Content-Type"] = "application/json";
@@ -262,16 +418,7 @@ function createMultiCombo({
 }
 
 function setActionsEnabled(enabled) {
-  for (const id of [
-    "addFieldBtn",
-    "manageFieldsBtn",
-    "addRowBtn",
-    "importBtn",
-    "exportBtn",
-    "exportFormat",
-    "reloadTableBtn",
-    "clearTableBtn",
-  ]) {
+  for (const id of ["addRowBtn", "tableActionsBtn"]) {
     const el = qs(id);
     if (!el) continue;
     el.disabled = !enabled;
@@ -421,7 +568,7 @@ function renderDocuments() {
     opt.textContent = "（暂无文档）";
     select.appendChild(opt);
     select.disabled = true;
-    updateDocTableActionButtons();
+    if (qs("newTableBtn")) qs("newTableBtn").disabled = true;
     return;
   }
 
@@ -433,7 +580,7 @@ function renderDocuments() {
     select.appendChild(opt);
   }
   if (state.documentId) select.value = state.documentId;
-  updateDocTableActionButtons();
+  if (qs("newTableBtn")) qs("newTableBtn").disabled = !state.documentId;
 }
 
 function renderTables() {
@@ -442,7 +589,6 @@ function renderTables() {
 
   if (!state.tables.length) {
     list.innerHTML = `<div class="empty">这个文档还没有表。点击「+ 新建表」创建第一张表。</div>`;
-    updateDocTableActionButtons();
     return;
   }
 
@@ -454,18 +600,17 @@ function renderTables() {
       <div>
         <div class="table-name">${escapeHtml(t.name)}</div>
       </div>
-      <div class="table-item-actions">
-        <button type="button" class="btn btn-ghost btn-sm" data-action="rename-table" data-table-id="${escapeHtml(
-          t.id
-        )}">改名</button>
-        <button type="button" class="btn btn-danger btn-sm" data-action="delete-table" data-table-id="${escapeHtml(
-          t.id
-        )}">删除</button>
-      </div>
+      <button
+        type="button"
+        class="btn btn-ghost btn-icon table-menu-btn"
+        data-action="table-menu"
+        data-table-id="${escapeHtml(t.id)}"
+        aria-label="表操作"
+        title="表操作"
+      >⋯</button>
     `;
     list.appendChild(item);
   }
-  updateDocTableActionButtons();
 }
 
 function normalizeImageIds(value) {
@@ -537,7 +682,7 @@ function renderTableView() {
   setActionsEnabled(true);
 
   if (!state.fields.length) {
-    root.innerHTML = `<div class="empty">这个表还没有字段（列）。点击「+ 新建字段」添加列，然后再「+ 新建记录」。</div>`;
+    root.innerHTML = `<div class="empty">这个表还没有字段（列）。点击右上角「操作」→「字段管理」添加字段，然后再「+ 新建记录」。</div>`;
     return;
   }
 
@@ -898,23 +1043,21 @@ async function selectTable(tableId) {
 }
 
 async function createDocument() {
-  const name = prompt("文档名：", "My Doc");
+  hideBanner();
+  const name0 = await openPromptDialog({
+    title: "新建文档",
+    subtitle: "一个文档包含多个表（Tables）。",
+    label: "文档名",
+    value: "我的文档",
+    placeholder: "例如：吃谷记录",
+    okText: "创建",
+  });
+  if (name0 === null) return;
+  const name = String(name0).trim();
   if (!name) return;
   await apiJson("POST", "/api/v1/documents", { name });
   await refreshAll();
-}
-
-function updateDocTableActionButtons() {
-  const hasDoc = !!state.documentId;
-  const hasTable = !!state.tableId;
-  const renameDocBtn = qs("renameDocBtn");
-  const deleteDocBtn = qs("deleteDocBtn");
-  const renameTableBtn = qs("renameTableBtn");
-  const deleteTableBtn = qs("deleteTableBtn");
-  if (renameDocBtn) renameDocBtn.disabled = !hasDoc;
-  if (deleteDocBtn) deleteDocBtn.disabled = !hasDoc;
-  if (renameTableBtn) renameTableBtn.disabled = !hasTable;
-  if (deleteTableBtn) deleteTableBtn.disabled = !hasTable;
+  showBanner("文档已创建。");
 }
 
 async function renameCurrentDocument() {
@@ -923,12 +1066,19 @@ async function renameCurrentDocument() {
     return;
   }
   const doc = state.documents.find((d) => d.id === state.documentId) || null;
-  const next = prompt("重命名文档：", doc?.name || "My Doc");
-  if (!next) return;
-  const name = String(next).trim();
+  hideBanner();
+  const next0 = await openPromptDialog({
+    title: "重命名文档",
+    subtitle: "仅修改名称，不影响表/字段/记录。",
+    label: "文档名",
+    value: doc?.name || "",
+    placeholder: "输入新的文档名",
+    okText: "保存",
+  });
+  if (next0 === null) return;
+  const name = String(next0).trim();
   if (!name) return;
   if (doc && doc.name === name) return;
-  hideBanner();
   await apiJson("PATCH", `/api/v1/documents/${state.documentId}`, { name });
   await loadDocuments();
   renderDocuments();
@@ -942,7 +1092,13 @@ async function deleteCurrentDocument() {
   }
   const doc = state.documents.find((d) => d.id === state.documentId) || null;
   const label = doc?.name ? `「${doc.name}」` : state.documentId;
-  if (!confirm(`确认删除文档 ${label} 吗？\n\n将同时删除该文档下的所有表/字段/记录。\n此操作不可恢复。`)) return;
+  const ok = await openConfirmDialog({
+    title: "删除文档",
+    message: `确认删除文档 ${label} 吗？\n\n将同时删除该文档下的所有表/字段/记录。\n此操作不可恢复。`,
+    okText: "删除",
+    danger: true,
+  });
+  if (!ok) return;
   hideBanner();
   await apiJson("DELETE", `/api/v1/documents/${state.documentId}`);
   await refreshAll();
@@ -954,21 +1110,39 @@ async function createTable() {
     showBanner("请先创建一个文档。");
     return;
   }
-  const name = prompt("表名：", "Table A");
+  hideBanner();
+  const name0 = await openPromptDialog({
+    title: "新建表",
+    subtitle: "表（Table）包含字段（列）和记录（行）。",
+    label: "表名",
+    value: "新表",
+    placeholder: "例如：(谷)表格视图",
+    okText: "创建",
+  });
+  if (name0 === null) return;
+  const name = String(name0).trim();
   if (!name) return;
   await apiJson("POST", `/api/v1/documents/${state.documentId}/tables`, { name });
   await refreshAll();
+  showBanner("表已创建。");
 }
 
 async function renameTableById(tableId) {
   if (!tableId) return;
   const table = state.tables.find((t) => t.id === tableId) || null;
-  const next = prompt("重命名表：", table?.name || "Table");
-  if (!next) return;
-  const name = String(next).trim();
+  hideBanner();
+  const next0 = await openPromptDialog({
+    title: "重命名表",
+    subtitle: "仅修改名称，不影响字段/记录。",
+    label: "表名",
+    value: table?.name || "",
+    placeholder: "输入新的表名",
+    okText: "保存",
+  });
+  if (next0 === null) return;
+  const name = String(next0).trim();
   if (!name) return;
   if (table && table.name === name) return;
-  hideBanner();
   await apiJson("PATCH", `/api/v1/tables/${tableId}`, { name });
   await loadTables();
   if (state.tableId === tableId) await loadTableData();
@@ -979,7 +1153,13 @@ async function deleteTableById(tableId) {
   if (!tableId) return;
   const table = state.tables.find((t) => t.id === tableId) || null;
   const label = table?.name ? `「${table.name}」` : tableId;
-  if (!confirm(`确认删除表 ${label} 吗？\n\n将同时删除该表下的字段/记录。\n此操作不可恢复。`)) return;
+  const ok = await openConfirmDialog({
+    title: "删除表",
+    message: `确认删除表 ${label} 吗？\n\n将同时删除该表下的字段/记录。\n此操作不可恢复。`,
+    okText: "删除",
+    danger: true,
+  });
+  if (!ok) return;
   hideBanner();
   await apiJson("DELETE", `/api/v1/tables/${tableId}`);
   await loadTables();
@@ -1036,21 +1216,16 @@ function clearDataState() {
 function setUiEnabled(enabled) {
   for (const id of [
     "docSelect",
-    "newDocBtn",
-    "renameDocBtn",
-    "deleteDocBtn",
+    "docActionsBtn",
     "newTableBtn",
-    "renameTableBtn",
-    "deleteTableBtn",
     "refreshBtn",
     "viewGridBtn",
     "viewGalleryBtn",
-    "addFieldBtn",
     "addRowBtn",
-    "importBtn",
-    "exportBtn",
-    "exportFormat",
-    "reloadTableBtn",
+    "tableActionsBtn",
+    "pageSize",
+    "prevPageBtn",
+    "nextPageBtn",
   ]) {
     const el = qs(id);
     if (!el) continue;
@@ -1157,7 +1332,21 @@ function renderFieldsManageList() {
     return;
   }
 
-  for (const f of state.fields) {
+  const q = (qs("fieldsSearch")?.value || "").trim().toLowerCase();
+  const items = !q
+    ? state.fields
+    : state.fields.filter((f) => {
+        const name = String(f.name || "").toLowerCase();
+        const type = String(f.type || "").toLowerCase();
+        return name.includes(q) || type.includes(q) || String(f.id || "").toLowerCase().includes(q);
+      });
+
+  if (!items.length) {
+    list.innerHTML = `<div class="empty">未找到匹配字段。</div>`;
+    return;
+  }
+
+  for (const f of items) {
     const item = document.createElement("div");
     item.className = "fields-item";
 
@@ -1366,6 +1555,7 @@ async function openManageFieldsDialog() {
   // Ensure latest fields before managing.
   const fields = await apiJson("GET", `/api/v1/tables/${state.tableId}/fields`);
   state.fields = fields.items || [];
+  if (qs("fieldsSearch")) qs("fieldsSearch").value = "";
   renderFieldsManageList();
   openDialog("fieldsDialog");
 }
@@ -1451,8 +1641,11 @@ async function submitCreateFieldForm(e) {
 
   try {
     await apiJson("POST", `/api/v1/tables/${state.tableId}/fields`, { name, type, is_required, options });
+    const back = state.returnToFieldsDialog;
+    state.returnToFieldsDialog = false;
     closeDialog("fieldDialog");
     await loadTableData();
+    if (back) await openManageFieldsDialog();
   } catch (err) {
     showBanner(err.message);
   }
@@ -2222,20 +2415,21 @@ function parseFilenameFromContentDisposition(headerValue) {
   return null;
 }
 
-async function exportCurrentTable() {
+async function exportCurrentTable(format0 = "csv") {
   if (!state.tableId) {
     showBanner("请先选择一个表。");
     return;
   }
   hideBanner();
 
-  const format = (qs("exportFormat").value || "csv").trim();
+  const format = String(format0 || "csv").trim();
   const url = `${API_BASE}/api/v1/tables/${encodeURIComponent(state.tableId)}/export?format=${encodeURIComponent(
     format
   )}`;
   const headers = state.apiToken ? { Authorization: `Bearer ${state.apiToken}` } : undefined;
 
-  qs("exportBtn").disabled = true;
+  const actionsBtn = qs("tableActionsBtn");
+  if (actionsBtn) actionsBtn.disabled = true;
   try {
     const res = await fetch(url, { method: "GET", headers });
     if (!res.ok) {
@@ -2266,7 +2460,7 @@ async function exportCurrentTable() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(href), 30_000);
   } finally {
-    qs("exportBtn").disabled = false;
+    if (actionsBtn) actionsBtn.disabled = false;
   }
 }
 
@@ -2348,7 +2542,8 @@ function requestCancelImport() {
 
   // Always unblock UI immediately (server will best-effort stop too).
   hideImportOverlay();
-  qs("importBtn").disabled = false;
+  if (qs("tableActionsBtn")) qs("tableActionsBtn").disabled = false;
+  if (qs("addRowBtn")) qs("addRowBtn").disabled = false;
   qs("importCancelBtn").disabled = true;
 }
 
@@ -2365,7 +2560,8 @@ async function importFileToCurrentTable(file) {
 
   const url = `${API_BASE}/api/v1/tables/${encodeURIComponent(state.tableId)}/import`;
 
-  qs("importBtn").disabled = true;
+  if (qs("tableActionsBtn")) qs("tableActionsBtn").disabled = true;
+  if (qs("addRowBtn")) qs("addRowBtn").disabled = true;
   qs("importCancelBtn").disabled = false;
   showImportOverlay("上传中 0%", 0);
 
@@ -2455,7 +2651,8 @@ async function importFileToCurrentTable(file) {
     currentImportReject = null;
     currentImportToken = null;
     hideImportOverlay();
-    qs("importBtn").disabled = false;
+    if (qs("tableActionsBtn")) qs("tableActionsBtn").disabled = false;
+    if (qs("addRowBtn")) qs("addRowBtn").disabled = false;
     qs("importCancelBtn").disabled = true;
 	  }
 	}
@@ -2465,7 +2662,13 @@ async function truncateCurrentTable() {
     showBanner("请先选择一个表。");
     return;
   }
-  if (!confirm("确认清空当前表的所有记录吗？此操作不可恢复。")) return;
+  const ok = await openConfirmDialog({
+    title: "清空表",
+    message: "确认清空当前表的所有记录吗？此操作不可恢复。",
+    okText: "清空",
+    danger: true,
+  });
+  if (!ok) return;
   hideBanner();
   try {
     const out = await apiJson("POST", `/api/v1/tables/${state.tableId}/truncate`, {});
@@ -2490,35 +2693,79 @@ function wireUi() {
   qs("pager").classList.add("hidden");
   qs("pageSize").value = String(state.pageLimit || 50);
 
+  // Prompt / Confirm dialogs
+  qs("promptCancelBtn").addEventListener("click", () => closePromptDialog(null));
+  qs("promptForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    closePromptDialog(qs("promptInput").value);
+  });
+  qs("promptDialog").addEventListener("cancel", (e) => {
+    e.preventDefault();
+    closePromptDialog(null);
+  });
+  qs("confirmCancelBtn").addEventListener("click", () => closeConfirmDialog(false));
+  qs("confirmForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    closeConfirmDialog(true);
+  });
+  qs("confirmDialog").addEventListener("cancel", (e) => {
+    e.preventDefault();
+    closeConfirmDialog(false);
+  });
+
   qs("docSelect").addEventListener("change", (e) => selectDocument(e.target.value));
-  qs("newDocBtn").addEventListener("click", () => createDocument().catch((e) => showBanner(e.message)));
-  qs("renameDocBtn").addEventListener("click", () => renameCurrentDocument().catch((e) => showBanner(e.message)));
-  qs("deleteDocBtn").addEventListener("click", () => deleteCurrentDocument().catch((e) => showBanner(e.message)));
-  qs("newTableBtn").addEventListener("click", () => createTable().catch((e) => showBanner(e.message)));
-  qs("renameTableBtn").addEventListener("click", () => renameCurrentTable().catch((e) => showBanner(e.message)));
-  qs("deleteTableBtn").addEventListener("click", () => deleteCurrentTable().catch((e) => showBanner(e.message)));
+
+  const safe = (fn) => () => fn().catch((e) => showBanner(e.message));
+
+  qs("docActionsBtn").addEventListener("click", (ev) => {
+    const btn = ev.currentTarget;
+    if (!(btn instanceof HTMLElement)) return;
+    openMenu(btn, [
+      { label: "新建文档", onClick: safe(createDocument) },
+      { label: "重命名当前文档", disabled: !state.documentId, onClick: safe(renameCurrentDocument) },
+      { type: "separator" },
+      { label: "删除当前文档", danger: true, disabled: !state.documentId, onClick: safe(deleteCurrentDocument) },
+    ]);
+  });
+
+  qs("newTableBtn").addEventListener("click", safe(createTable));
   qs("refreshBtn").addEventListener("click", () => refreshAll().catch((e) => showBanner(e.message)));
-  qs("reloadTableBtn").addEventListener("click", () => loadTableData().catch((e) => showBanner(e.message)));
-  qs("clearTableBtn").addEventListener("click", () => truncateCurrentTable().catch((e) => showBanner(e.message)));
-  qs("exportBtn").addEventListener("click", () => exportCurrentTable().catch((e) => showBanner(e.message)));
   qs("importCancelBtn").addEventListener("click", () => requestCancelImport());
 
+  qs("tableActionsBtn").addEventListener("click", (ev) => {
+    const btn = ev.currentTarget;
+    if (!(btn instanceof HTMLElement)) return;
+    const disabled = !state.tableId;
+    openMenu(btn, [
+      { label: "字段管理", disabled, onClick: safe(openManageFieldsDialog) },
+      { type: "separator" },
+      {
+        label: "导入…",
+        disabled,
+        onClick: () => {
+          if (!state.tableId) return;
+          qs("importFile").click();
+        },
+      },
+      { label: "导出 CSV（zip + 图片）", disabled, onClick: safe(() => exportCurrentTable("csv")) },
+      { label: "导出 Excel（zip + 图片）", disabled, onClick: safe(() => exportCurrentTable("excel")) },
+      { type: "separator" },
+      { label: "重新加载", disabled, onClick: safe(loadTableData) },
+      { label: "清空表", danger: true, disabled, onClick: safe(truncateCurrentTable) },
+    ]);
+  });
+
   qs("tableList").addEventListener("click", (ev) => {
-    const btn = ev.target.closest("button[data-action]");
-    if (btn) {
-      const action = btn.dataset.action;
-      const tid = btn.dataset.tableId;
+    const menuBtn = ev.target.closest('button[data-action="table-menu"]');
+    if (menuBtn) {
+      const tid = menuBtn.dataset.tableId;
       if (!tid) return;
       ev.preventDefault();
       ev.stopPropagation();
-      if (action === "rename-table") {
-        renameTableById(tid).catch((e) => showBanner(e.message));
-        return;
-      }
-      if (action === "delete-table") {
-        deleteTableById(tid).catch((e) => showBanner(e.message));
-        return;
-      }
+      openMenu(menuBtn, [
+        { label: "重命名表", onClick: safe(() => renameTableById(tid)) },
+        { label: "删除表", danger: true, onClick: safe(() => deleteTableById(tid)) },
+      ]);
       return;
     }
 
@@ -2529,7 +2776,12 @@ function wireUi() {
     selectTable(tid).catch((e) => showBanner(e.message));
   });
 
-  qs("manageFieldsBtn").addEventListener("click", () => openManageFieldsDialog().catch((e) => showBanner(e.message)));
+  qs("fieldsAddBtn").addEventListener("click", () => {
+    state.returnToFieldsDialog = true;
+    closeDialog("fieldsDialog");
+    openCreateFieldDialog().catch((e) => showBanner(e.message));
+  });
+  qs("fieldsSearch").addEventListener("input", () => renderFieldsManageList());
   qs("fieldsCloseBtn").addEventListener("click", () => closeDialog("fieldsDialog"));
   qs("fieldsList").addEventListener("click", (ev) => {
     const btn = ev.target.closest("button[data-action]");
@@ -2564,15 +2816,7 @@ function wireUi() {
     loadTableData().catch((e) => showBanner(e.message));
   });
 
-  qs("addFieldBtn").addEventListener("click", () => openCreateFieldDialog().catch((e) => showBanner(e.message)));
   qs("addRowBtn").addEventListener("click", () => openCreateRecordDialog().catch((e) => showBanner(e.message)));
-  qs("importBtn").addEventListener("click", () => {
-    if (!state.tableId) {
-      showBanner("请先选择一个表。");
-      return;
-    }
-    qs("importFile").click();
-  });
   qs("importFile").addEventListener("change", async () => {
     const input = qs("importFile");
     const file = input.files && input.files[0] ? input.files[0] : null;
@@ -2596,7 +2840,12 @@ function wireUi() {
     });
   }
 
-  qs("fieldCancelBtn").addEventListener("click", () => closeDialog("fieldDialog"));
+  qs("fieldCancelBtn").addEventListener("click", () => {
+    closeDialog("fieldDialog");
+    const back = state.returnToFieldsDialog;
+    state.returnToFieldsDialog = false;
+    if (back) openManageFieldsDialog().catch((e) => showBanner(e.message));
+  });
   qs("fieldType").addEventListener("change", syncFieldDialogVisibility);
   qs("fieldForm").addEventListener("submit", submitCreateFieldForm);
 
@@ -2678,7 +2927,7 @@ async function boot() {
 
   await refreshAll();
   if (!state.documents.length) {
-    setTableTitle("暂无数据", "点击「+ 新建文档」开始使用");
+    setTableTitle("暂无数据", "点击右上角「文档 ▾」→「新建文档」开始使用");
     renderTables();
     renderTableView();
   }

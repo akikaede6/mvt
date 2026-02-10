@@ -132,6 +132,11 @@ body {
   padding: 7px 9px;
 }
 
+.input-sm {
+  padding: 7px 9px;
+  border-radius: 10px;
+}
+
 .select option {
   background: rgba(13, 22, 38, 0.98);
   color: rgba(255, 255, 255, 0.92);
@@ -192,6 +197,22 @@ body {
   font-size: 12px;
 }
 
+.btn-icon {
+  padding: 7px 9px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1;
+}
+
+.input:focus,
+.select:focus,
+.textarea:focus,
+.btn:focus,
+.seg-btn:focus {
+  outline: 2px solid rgba(79, 140, 255, 0.22);
+  outline-offset: 2px;
+}
+
 .layout {
   display: flex;
   flex: 1;
@@ -214,6 +235,12 @@ body {
   align-items: center;
   padding: 14px 14px 10px 14px;
   border-bottom: 1px solid var(--border);
+}
+
+.sidebar-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .sidebar-tools {
@@ -291,10 +318,14 @@ body {
   font-weight: 600;
 }
 
-.table-item-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
+.table-menu-btn {
+  opacity: 0.0;
+  transition: opacity 0.12s ease;
+}
+
+.table-item:hover .table-menu-btn,
+.table-item.active .table-menu-btn {
+  opacity: 1.0;
 }
 
 .table-id {
@@ -734,6 +765,20 @@ table.data tbody tr:hover td {
   font-weight: 800;
 }
 
+.dialog-header-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.dialog-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
 .dialog-subtitle {
   margin-top: 6px;
   font-size: 12px;
@@ -758,6 +803,10 @@ table.data tbody tr:hover td {
   display: flex;
   flex-direction: column;
   gap: 6px;
+}
+
+.field-spaced {
+  margin-top: 14px;
 }
 
 .field-label {
@@ -867,6 +916,56 @@ table.data tbody tr:hover td {
   justify-content: flex-end;
   gap: 8px;
   white-space: nowrap;
+}
+
+/* Popover Menu */
+.menu {
+  position: fixed;
+  min-width: 200px;
+  max-width: 320px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(13, 22, 38, 0.96);
+  box-shadow: var(--shadow);
+  padding: 6px;
+  z-index: 2000;
+  backdrop-filter: blur(8px);
+}
+
+.menu-item {
+  width: 100%;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.90);
+  cursor: pointer;
+  text-align: left;
+}
+
+.menu-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+  border-color: rgba(255, 255, 255, 0.10);
+}
+
+.menu-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.menu-item-danger {
+  color: rgba(255, 140, 160, 0.95);
+}
+
+.menu-sep {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.08);
+  margin: 6px 4px;
+  border: none;
 }
 
 .record-fields .field {
