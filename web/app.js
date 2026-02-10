@@ -421,6 +421,7 @@ function renderDocuments() {
     opt.textContent = "（暂无文档）";
     select.appendChild(opt);
     select.disabled = true;
+    updateDocTableActionButtons();
     return;
   }
 
@@ -432,6 +433,7 @@ function renderDocuments() {
     select.appendChild(opt);
   }
   if (state.documentId) select.value = state.documentId;
+  updateDocTableActionButtons();
 }
 
 function renderTables() {
@@ -439,22 +441,31 @@ function renderTables() {
   list.innerHTML = "";
 
   if (!state.tables.length) {
-    list.innerHTML = `<div class="empty">这个文档还没有表。点击「+ 新建表」或「一键生成 Demo」。</div>`;
+    list.innerHTML = `<div class="empty">这个文档还没有表。点击「+ 新建表」创建第一张表。</div>`;
+    updateDocTableActionButtons();
     return;
   }
 
   for (const t of state.tables) {
     const item = document.createElement("div");
     item.className = `table-item ${t.id === state.tableId ? "active" : ""}`;
-    item.onclick = () => selectTable(t.id);
-
+    item.dataset.tableId = t.id;
     item.innerHTML = `
       <div>
         <div class="table-name">${escapeHtml(t.name)}</div>
       </div>
+      <div class="table-item-actions">
+        <button type="button" class="btn btn-ghost btn-sm" data-action="rename-table" data-table-id="${escapeHtml(
+          t.id
+        )}">改名</button>
+        <button type="button" class="btn btn-danger btn-sm" data-action="delete-table" data-table-id="${escapeHtml(
+          t.id
+        )}">删除</button>
+      </div>
     `;
     list.appendChild(item);
   }
+  updateDocTableActionButtons();
 }
 
 function normalizeImageIds(value) {
@@ -893,6 +904,51 @@ async function createDocument() {
   await refreshAll();
 }
 
+function updateDocTableActionButtons() {
+  const hasDoc = !!state.documentId;
+  const hasTable = !!state.tableId;
+  const renameDocBtn = qs("renameDocBtn");
+  const deleteDocBtn = qs("deleteDocBtn");
+  const renameTableBtn = qs("renameTableBtn");
+  const deleteTableBtn = qs("deleteTableBtn");
+  if (renameDocBtn) renameDocBtn.disabled = !hasDoc;
+  if (deleteDocBtn) deleteDocBtn.disabled = !hasDoc;
+  if (renameTableBtn) renameTableBtn.disabled = !hasTable;
+  if (deleteTableBtn) deleteTableBtn.disabled = !hasTable;
+}
+
+async function renameCurrentDocument() {
+  if (!state.documentId) {
+    showBanner("请先选择一个文档。");
+    return;
+  }
+  const doc = state.documents.find((d) => d.id === state.documentId) || null;
+  const next = prompt("重命名文档：", doc?.name || "My Doc");
+  if (!next) return;
+  const name = String(next).trim();
+  if (!name) return;
+  if (doc && doc.name === name) return;
+  hideBanner();
+  await apiJson("PATCH", `/api/v1/documents/${state.documentId}`, { name });
+  await loadDocuments();
+  renderDocuments();
+  showBanner("文档已重命名。");
+}
+
+async function deleteCurrentDocument() {
+  if (!state.documentId) {
+    showBanner("请先选择一个文档。");
+    return;
+  }
+  const doc = state.documents.find((d) => d.id === state.documentId) || null;
+  const label = doc?.name ? `「${doc.name}」` : state.documentId;
+  if (!confirm(`确认删除文档 ${label} 吗？\n\n将同时删除该文档下的所有表/字段/记录。\n此操作不可恢复。`)) return;
+  hideBanner();
+  await apiJson("DELETE", `/api/v1/documents/${state.documentId}`);
+  await refreshAll();
+  showBanner("文档已删除。");
+}
+
 async function createTable() {
   if (!state.documentId) {
     showBanner("请先创建一个文档。");
@@ -902,6 +958,49 @@ async function createTable() {
   if (!name) return;
   await apiJson("POST", `/api/v1/documents/${state.documentId}/tables`, { name });
   await refreshAll();
+}
+
+async function renameTableById(tableId) {
+  if (!tableId) return;
+  const table = state.tables.find((t) => t.id === tableId) || null;
+  const next = prompt("重命名表：", table?.name || "Table");
+  if (!next) return;
+  const name = String(next).trim();
+  if (!name) return;
+  if (table && table.name === name) return;
+  hideBanner();
+  await apiJson("PATCH", `/api/v1/tables/${tableId}`, { name });
+  await loadTables();
+  if (state.tableId === tableId) await loadTableData();
+  showBanner("表已重命名。");
+}
+
+async function deleteTableById(tableId) {
+  if (!tableId) return;
+  const table = state.tables.find((t) => t.id === tableId) || null;
+  const label = table?.name ? `「${table.name}」` : tableId;
+  if (!confirm(`确认删除表 ${label} 吗？\n\n将同时删除该表下的字段/记录。\n此操作不可恢复。`)) return;
+  hideBanner();
+  await apiJson("DELETE", `/api/v1/tables/${tableId}`);
+  await loadTables();
+  await selectTable(state.tableId);
+  showBanner("表已删除。");
+}
+
+async function renameCurrentTable() {
+  if (!state.tableId) {
+    showBanner("请先选择一个表。");
+    return;
+  }
+  await renameTableById(state.tableId);
+}
+
+async function deleteCurrentTable() {
+  if (!state.tableId) {
+    showBanner("请先选择一个表。");
+    return;
+  }
+  await deleteTableById(state.tableId);
 }
 
 function openDialog(dialogId) {
@@ -938,8 +1037,11 @@ function setUiEnabled(enabled) {
   for (const id of [
     "docSelect",
     "newDocBtn",
+    "renameDocBtn",
+    "deleteDocBtn",
     "newTableBtn",
-    "demoBtn",
+    "renameTableBtn",
+    "deleteTableBtn",
     "refreshBtn",
     "viewGridBtn",
     "viewGalleryBtn",
@@ -2375,68 +2477,6 @@ async function truncateCurrentTable() {
   }
 }
 
-async function createDemo() {
-  hideBanner();
-  // Document
-  const doc = await apiJson("POST", "/api/v1/documents", { name: "Demo Doc" });
-  const docId = doc.id;
-
-  // Tables
-  const contacts = await apiJson("POST", `/api/v1/documents/${docId}/tables`, { name: "Contacts" });
-  const tasks = await apiJson("POST", `/api/v1/documents/${docId}/tables`, { name: "Tasks" });
-
-  // Fields
-  const fName = await apiJson("POST", `/api/v1/tables/${contacts.id}/fields`, {
-    name: "Name",
-    type: "string",
-    is_required: true,
-  });
-
-  const fTitle = await apiJson("POST", `/api/v1/tables/${tasks.id}/fields`, {
-    name: "Title",
-    type: "string",
-    is_required: true,
-  });
-  const fStatus = await apiJson("POST", `/api/v1/tables/${tasks.id}/fields`, {
-    name: "Status",
-    type: "enum_single",
-    options: { choices: ["todo", "doing", "done"] },
-  });
-  const fRel = await apiJson("POST", `/api/v1/tables/${tasks.id}/fields`, {
-    name: "Related Contacts",
-    type: "link",
-    options: { target_table_id: contacts.id, multi: true },
-  });
-
-  // Records
-  const alice = await apiJson("POST", `/api/v1/tables/${contacts.id}/records`, {
-    values: { [fName.id]: "Alice" },
-  });
-  const bob = await apiJson("POST", `/api/v1/tables/${contacts.id}/records`, {
-    values: { [fName.id]: "Bob" },
-  });
-
-  await apiJson("POST", `/api/v1/tables/${tasks.id}/records`, {
-    values: {
-      [fTitle.id]: "Call Alice",
-      [fStatus.id]: "todo",
-      [fRel.id]: [alice.id],
-    },
-  });
-  await apiJson("POST", `/api/v1/tables/${tasks.id}/records`, {
-    values: {
-      [fTitle.id]: "Email Bob",
-      [fStatus.id]: "doing",
-      [fRel.id]: [bob.id],
-    },
-  });
-
-  // Switch to newly created demo doc
-  await refreshAll();
-  await selectDocument(docId);
-  await selectTable(tasks.id);
-}
-
 async function refreshAll() {
   hideBanner();
   await loadDocuments();
@@ -2452,13 +2492,42 @@ function wireUi() {
 
   qs("docSelect").addEventListener("change", (e) => selectDocument(e.target.value));
   qs("newDocBtn").addEventListener("click", () => createDocument().catch((e) => showBanner(e.message)));
+  qs("renameDocBtn").addEventListener("click", () => renameCurrentDocument().catch((e) => showBanner(e.message)));
+  qs("deleteDocBtn").addEventListener("click", () => deleteCurrentDocument().catch((e) => showBanner(e.message)));
   qs("newTableBtn").addEventListener("click", () => createTable().catch((e) => showBanner(e.message)));
-  qs("demoBtn").addEventListener("click", () => createDemo().catch((e) => showBanner(e.message)));
+  qs("renameTableBtn").addEventListener("click", () => renameCurrentTable().catch((e) => showBanner(e.message)));
+  qs("deleteTableBtn").addEventListener("click", () => deleteCurrentTable().catch((e) => showBanner(e.message)));
   qs("refreshBtn").addEventListener("click", () => refreshAll().catch((e) => showBanner(e.message)));
   qs("reloadTableBtn").addEventListener("click", () => loadTableData().catch((e) => showBanner(e.message)));
   qs("clearTableBtn").addEventListener("click", () => truncateCurrentTable().catch((e) => showBanner(e.message)));
   qs("exportBtn").addEventListener("click", () => exportCurrentTable().catch((e) => showBanner(e.message)));
   qs("importCancelBtn").addEventListener("click", () => requestCancelImport());
+
+  qs("tableList").addEventListener("click", (ev) => {
+    const btn = ev.target.closest("button[data-action]");
+    if (btn) {
+      const action = btn.dataset.action;
+      const tid = btn.dataset.tableId;
+      if (!tid) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (action === "rename-table") {
+        renameTableById(tid).catch((e) => showBanner(e.message));
+        return;
+      }
+      if (action === "delete-table") {
+        deleteTableById(tid).catch((e) => showBanner(e.message));
+        return;
+      }
+      return;
+    }
+
+    const item = ev.target.closest(".table-item");
+    if (!item) return;
+    const tid = item.dataset.tableId;
+    if (!tid) return;
+    selectTable(tid).catch((e) => showBanner(e.message));
+  });
 
   qs("manageFieldsBtn").addEventListener("click", () => openManageFieldsDialog().catch((e) => showBanner(e.message)));
   qs("fieldsCloseBtn").addEventListener("click", () => closeDialog("fieldsDialog"));
@@ -2609,7 +2678,7 @@ async function boot() {
 
   await refreshAll();
   if (!state.documents.length) {
-    setTableTitle("暂无数据", "点击「一键生成 Demo」快速体验");
+    setTableTitle("暂无数据", "点击「+ 新建文档」开始使用");
     renderTables();
     renderTableView();
   }
