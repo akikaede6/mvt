@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>MVT 管理后台</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="topbar">
+        <div class="brand">
+          <div class="logo">MVT</div>
+          <div class="subtitle">管理后台</div>
+        </div>
+
+        <div class="controls">
+          <a class="btn" href="./">返回表格</a>
+          <div class="me-label" id="adminMeLabel"></div>
+          <button id="adminLogoutBtn" class="btn">退出</button>
+        </div>
+      </header>
+
+      <main class="main">
+        <div id="banner" class="banner hidden"></div>
+
+        <div id="bootstrapPanel" class="panel hidden">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">初始化管理员</div>
+              <div class="panel-meta">当前系统还没有任何用户，请先创建第一个管理员账号。</div>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="form-grid">
+              <label class="field">
+                <div class="field-label">username <span class="req">*</span></div>
+                <input id="bootstrapUsername" class="input" placeholder="例如：admin" autocomplete="username" />
+              </label>
+              <label class="field">
+                <div class="field-label">display_name</div>
+                <input id="bootstrapDisplayName" class="input" placeholder="例如：Admin" />
+              </label>
+              <label class="field">
+                <div class="field-label">password <span class="req">*</span></div>
+                <input
+                  id="bootstrapPassword"
+                  class="input"
+                  type="password"
+                  placeholder="建议至少 8 位"
+                  autocomplete="new-password"
+                />
+              </label>
+            </div>
+            <div class="dialog-actions">
+              <button id="bootstrapBtn" class="btn btn-primary" type="button">创建管理员并登录</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="loginPanel" class="panel hidden">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">管理员登录</div>
+              <div class="panel-meta">只有管理员可访问用户管理功能。</div>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="form-grid">
+              <label class="field">
+                <div class="field-label">username</div>
+                <input id="loginUsername" class="input" autocomplete="username" />
+              </label>
+              <label class="field">
+                <div class="field-label">password</div>
+                <input id="loginPassword" class="input" type="password" autocomplete="current-password" />
+              </label>
+            </div>
+            <div class="dialog-actions">
+              <button id="loginBtn" class="btn btn-primary" type="button">登录</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="forbiddenPanel" class="panel hidden">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">无权限</div>
+              <div class="panel-meta">当前登录账号不是管理员。</div>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="empty">请使用管理员账号登录后再进入此页面。</div>
+          </div>
+        </div>
+
+        <div id="adminPanel" class="panel hidden">
+          <div class="panel-header">
+            <div>
+              <div class="panel-title">用户管理</div>
+              <div class="panel-meta">创建/删除用户、重置密码、设置管理员。</div>
+            </div>
+          </div>
+          <div class="panel-body">
+            <div class="block">
+              <div class="block-title">创建用户</div>
+              <div class="form-grid">
+                <label class="field">
+                  <div class="field-label">username <span class="req">*</span></div>
+                  <input id="newUsername" class="input" placeholder="例如：alice" />
+                </label>
+                <label class="field">
+                  <div class="field-label">display_name</div>
+                  <input id="newDisplayName" class="input" placeholder="例如：Alice" />
+                </label>
+                <label class="field">
+                  <div class="field-label">password <span class="req">*</span></div>
+                  <input id="newPassword" class="input" type="password" placeholder="初始密码" autocomplete="new-password" />
+                </label>
+              </div>
+              <label class="check">
+                <input id="newIsAdmin" type="checkbox" />
+                <span>管理员（is_admin）</span>
+              </label>
+              <div class="dialog-actions">
+                <button id="createUserBtn" class="btn btn-primary" type="button">创建用户</button>
+              </div>
+            </div>
+
+            <div class="block">
+              <div class="block-title">用户列表</div>
+              <div id="usersList" class="users-list"></div>
+            </div>
+          </div>
+        </div>
+      </main>
+    </div>
+
+    <script type="module" src="admin.js"></script>
+  </body>
+</html>
+

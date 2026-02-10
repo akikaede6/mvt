@@ -1,0 +1,8 @@
+build/
+cmake-build-*/
+data/
+*.db
+*.o
+*.log
+.git/
+
